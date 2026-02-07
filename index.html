@@ -1,0 +1,274 @@
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Побег: Финальная Битва (FIX)</title>
+    <style>
+        body {
+            margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; background-color: #050505; color: #00ff00; font-family: 'Courier New', monospace; overflow: hidden;
+        }
+        canvas { border: 4px solid #333; background-color: #000; box-shadow: 0 0 50px rgba(255, 0, 0, 0.1); }
+        .ui { margin-bottom: 10px; text-align: center; width: 600px; }
+        #levelDisplay { font-size: 28px; color: #00ffff; text-shadow: 0 0 10px #00ffff; font-weight: bold; }
+        #bossTimer { font-size: 24px; color: #ff0000; display: none; margin-top: 5px; text-shadow: 0 0 15px red; }
+        .controls { color: #666; font-size: 14px; margin-top: 5px; }
+        .boss-bar-container { width: 100%; height: 10px; background: #333; margin-top: 5px; display: none; }
+        .boss-bar { width: 100%; height: 100%; background: #ff0000; transition: width 0.2s; }
+    </style>
+</head>
+<body>
+
+    <div class="ui">
+        <div id="levelDisplay">LEVEL: 1</div>
+        <div id="bossTimer">SURVIVE: 120.00s</div>
+        <div class="boss-bar-container" id="bossBarCont"><div class="boss-bar" id="bossBar"></div></div>
+        <div class="controls">WASD - Движение | SHIFT - Турбо</div>
+    </div>
+    <canvas id="gameCanvas" width="600" height="400"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const levelText = document.getElementById('levelDisplay');
+        const bossTimerText = document.getElementById('bossTimer');
+        const bossBarCont = document.getElementById('bossBarCont');
+        const bossBar = document.getElementById('bossBar');
+
+        let currentLevel = 0;
+        const player = { x: 30, y: 30, size: 14, speed: 5, isDying: false };
+        let walls = [];
+        let enemies = [];
+        let projectiles = []; 
+        let goal = { x: 550, y: 350, size: 30 };
+        let deathTimer = 0;
+        const keys = {};
+
+        // ПЕРЕМЕННЫЕ БОССА
+        let isBossLevel = false;
+        let survivalTime = 120;
+        let lastTime = Date.now();
+        let boss = { x: 300, y: -100, size: 80, active: false, phase: 0, frame: 0 };
+
+        const levels = [
+            { walls: [{x: 200, y: 0, w: 30, h: 300}], enemies: [{ x: 350, y: 100, size: 20, vy: 3, minY: 50, maxY: 350 }] },
+            { walls: [{x: 150, y: 100, w: 300, h: 30}], enemies: [{ x: 100, y: 200, size: 20, vx: 5, minX: 50, maxX: 500 }] },
+            { walls: [{x: 150, y: 0, w: 20, h: 250}, {x: 350, y: 150, w: 20, h: 250}], enemies: [{ x: 220, y: 50, size: 18, vy: 4, minY: 20, maxY: 380 }] },
+            { walls: [{x: 0, y: 150, w: 500, h: 20}, {x: 100, y: 250, w: 500, h: 20}], enemies: [{ x: 50, y: 185, size: 20, vx: 6, minX: 20, maxX: 550 }] },
+            { walls: [{x: 100, y: 0, w: 20, h: 350}, {x: 250, y: 50, w: 20, h: 350}], enemies: [{ x: 180, y: 20, size: 15, vy: 7, minY: 20, maxY: 380 }] },
+            { walls: [{x: 280, y: 100, w: 40, h: 200}], enemies: [{ x: 50, y: 100, size: 20, vy: 6, minY: 50, maxY: 350 }, { x: 500, y: 100, size: 20, vy: -6, minY: 50, maxY: 350 }] },
+            { walls: [{x: 150, y: 0, w: 80, h: 180}, {x: 150, y: 260, w: 80, h: 140}], enemies: [{ x: 300, y: 100, size: 20, vy: 6, minY: 10, maxY: 390 }] },
+            { walls: [{x: 0, y: 80, w: 500, h: 20}, {x: 100, y: 280, w: 500, h: 20}], enemies: [{ x: 520, y: 110, size: 15, vx: -7, minX: 20, maxX: 550 }] },
+            { walls: [{x: 150, y: 0, w: 20, h: 150}, {x: 150, y: 250, w: 20, h: 150}, {x: 300, y: 100, w: 20, h: 200}, {x: 450, y: 0, w: 20, h: 150}, {x: 450, y: 250, w: 20, h: 150}], enemies: [{ x: 200, y: 50, size: 12, vy: 5, minY: 10, maxY: 380 }, { x: 380, y: 300, size: 12, vy: -5, minY: 10, maxY: 380 }] },
+            { // УРОВЕНЬ 10
+                walls: [], 
+                enemies: []
+            }
+        ];
+
+        function initLevel(idx) {
+            if (idx >= levels.length) {
+                alert("ТЫ ПОБЕДИЛ СИСТЕМУ! ТЫ СВОБОДЕН!");
+                currentLevel = 0; idx = 0;
+            }
+            const data = levels[idx];
+            walls = data.walls;
+            enemies = data.enemies.map(e => ({...e}));
+            player.x = 30; player.y = 30;
+            projectiles = []; 
+            
+            isBossLevel = (idx === 9);
+            if (isBossLevel) {
+                levelText.innerText = "FINAL BOSS: SYSTEM CORE";
+                levelText.style.color = "#ff0000";
+                bossTimerText.style.display = "block";
+                bossBarCont.style.display = "block";
+                survivalTime = 120;
+                boss.y = 50; 
+                boss.x = canvas.width / 2 - boss.size / 2;
+                boss.active = true;
+                boss.frame = 0;
+                player.x = 300; player.y = 350;
+            } else {
+                levelText.innerText = `LEVEL: ${idx + 1}`;
+                levelText.style.color = "#00ffff";
+                bossTimerText.style.display = "none";
+                bossBarCont.style.display = "none";
+                boss.active = false;
+            }
+        }
+
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        function checkCollision(r1, r2) {
+            let r1w = r1.w || r1.size, r1h = r1.h || r1.size;
+            let r2w = r2.w || r2.size, r2h = r2.h || r2.size;
+            return (r1.x + 4 < r2.x + r2w && r1.x + r1w - 4 > r2.x && r1.y + 4 < r2.y + r2h && r1.y + r1h - 4 > r2.y);
+        }
+
+        function spawnProjectile(x, y, vx, vy, size, color) {
+            projectiles.push({x, y, vx, vy, size, color});
+        }
+
+        // ВОТ ОНА, ПРОПАВШАЯ ФУНКЦИЯ!
+        function drawGlitch(x, y) {
+            for (let i = 0; i < 15; i++) {
+                ctx.fillStyle = ['#0ff','#f0f','#fff','#0f0'][Math.floor(Math.random()*4)];
+                ctx.fillRect(x + Math.random()*80-40, y + Math.random()*80-40, Math.random()*30+5, 2);
+            }
+        }
+
+        function updateBossLogic() {
+            boss.frame++;
+            boss.x += Math.sin(boss.frame * 0.02) * 3;
+
+            let intensity = (120 - survivalTime) / 120;
+
+            if (boss.frame % Math.max(20, 50 - intensity*30) === 0) {
+                let dx = player.x - (boss.x + boss.size/2);
+                let dy = player.y - (boss.y + boss.size/2);
+                let angle = Math.atan2(dy, dx);
+                let speed = 4 + intensity * 3;
+                spawnProjectile(boss.x + boss.size/2, boss.y + boss.size/2, Math.cos(angle)*speed, Math.sin(angle)*speed, 10, '#ff00ff');
+            }
+
+            if (boss.frame % 120 === 0) {
+                for(let i = -2; i <= 2; i++) {
+                     spawnProjectile(boss.x + boss.size/2, boss.y + boss.size, i * 2, 4 + intensity, 8, '#ff3333');
+                }
+            }
+
+            if (survivalTime < 90 && Math.random() < 0.05 + intensity * 0.1) {
+                let rx = Math.random() * canvas.width;
+                spawnProjectile(rx, -20, 0, 5 + Math.random()*3, 6, '#00ffff');
+            }
+
+            if (survivalTime < 30 && boss.frame % 5 === 0) {
+                 let angle = boss.frame * 0.2;
+                 spawnProjectile(boss.x + boss.size/2, boss.y + boss.size/2, Math.cos(angle)*6, Math.sin(angle)*6, 8, '#ffffff');
+            }
+        }
+
+        function update() {
+            if (player.isDying) {
+                deathTimer--;
+                if (deathTimer <= 0) { 
+                    player.isDying = false; 
+                    if (isBossLevel) {
+                        initLevel(9); 
+                    } else {
+                        player.x = 30; player.y = 30; 
+                    }
+                }
+                return;
+            }
+
+            if (isBossLevel) {
+                let now = Date.now();
+                let dt = (now - lastTime) / 1000;
+                lastTime = now;
+                survivalTime -= dt;
+                
+                if (survivalTime <= 0) {
+                    alert("УГРОЗА УСТРАНЕНА. ВЫ ВЫЖИЛИ.");
+                    currentLevel++;
+                    initLevel(currentLevel);
+                    return;
+                }
+                
+                bossTimerText.innerText = `SURVIVE: ${survivalTime.toFixed(2)}s`;
+                bossBar.style.width = (survivalTime / 120 * 100) + "%";
+                
+                updateBossLogic();
+            } else {
+                lastTime = Date.now(); 
+            }
+
+            let curSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? player.speed + 3 : player.speed;
+            if ((keys['KeyW'] || keys['ArrowUp']) && player.y > 0) player.y -= curSpeed;
+            if ((keys['KeyS'] || keys['ArrowDown']) && player.y < canvas.height - player.size) player.y += curSpeed;
+            if ((keys['KeyA'] || keys['ArrowLeft']) && player.x > 0) player.x -= curSpeed;
+            if ((keys['KeyD'] || keys['ArrowRight']) && player.x < canvas.width - player.size) player.x += curSpeed;
+
+            walls.forEach(w => { if (checkCollision(player, w)) { player.isDying = true; deathTimer = 40; }});
+            enemies.forEach(e => {
+                if (e.vx) { e.x += e.vx; if (e.x > e.maxX || e.x < e.minX) e.vx *= -1; }
+                if (e.vy) { e.y += e.vy; if (e.y > e.maxY || e.y < e.minY) e.vy *= -1; }
+                if (checkCollision(player, e)) { player.isDying = true; deathTimer = 40; }
+            });
+
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                let p = projectiles[i];
+                p.x += p.vx;
+                p.y += p.vy;
+
+                if (p.x < -50 || p.x > canvas.width + 50 || p.y < -50 || p.y > canvas.height + 50) {
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+
+                if (player.x < p.x + p.size && player.x + player.size > p.x &&
+                    player.y < p.y + p.size && player.y + player.size > p.y) {
+                    player.isDying = true;
+                    deathTimer = 40;
+                }
+            }
+
+            if (!isBossLevel && checkCollision(player, goal)) { currentLevel++; initLevel(currentLevel); }
+        }
+
+        function draw() {
+            if (isBossLevel && survivalTime < 30 && Math.random() < 0.1) {
+                ctx.fillStyle = '#330000';
+            } else {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            }
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#ff3333';
+            walls.forEach(w => ctx.fillRect(w.x, w.y, w.w, w.h));
+
+            ctx.fillStyle = '#ff00ff';
+            enemies.forEach(e => {
+                ctx.shadowBlur = 8; ctx.shadowColor = '#f0f';
+                ctx.fillRect(e.x, e.y, e.size, e.size);
+            });
+
+            if (isBossLevel) {
+                ctx.fillStyle = (Math.random() < 0.1) ? '#fff' : '#ff0000';
+                ctx.shadowBlur = 20; ctx.shadowColor = 'red';
+                ctx.fillRect(boss.x, boss.y, boss.size, boss.size); 
+                ctx.fillStyle = '#000';
+                ctx.fillRect(boss.x + 15, boss.y + 20, 15, 15);
+                ctx.fillRect(boss.x + 50, boss.y + 20, 15, 15);
+                ctx.fillRect(boss.x + 20, boss.y + 60, 40, 5);
+                ctx.shadowBlur = 0;
+            } else {
+                ctx.fillStyle = '#ffd700';
+                ctx.shadowBlur = 20; ctx.shadowColor = '#ffd700';
+                ctx.fillRect(goal.x, goal.y, goal.size, goal.size);
+                ctx.shadowBlur = 0;
+            }
+
+            projectiles.forEach(p => {
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+            });
+
+            if (player.isDying) drawGlitch(player.x, player.y);
+            else {
+                ctx.fillStyle = (keys['ShiftLeft'] || keys['ShiftRight']) ? '#fff' : '#00ff00';
+                ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
+                ctx.fillRect(player.x, player.y, player.size, player.size);
+                ctx.shadowBlur = 0;
+            }
+
+            requestAnimationFrame(() => { update(); draw(); });
+        }
+
+        initLevel(currentLevel);
+        draw();
+    </script>
+</body>
+</html>
+ы
